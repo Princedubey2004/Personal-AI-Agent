@@ -154,8 +154,8 @@ export async function updateApprovalStatus(
 
     const now = new Date();
     if (existing.expiresAt <= now) {
-      await tx.approvalRequest.update({
-        where: { id: existing.id },
+      await tx.approvalRequest.updateMany({
+        where: { id: existing.id, userId, status: 'PENDING' },
         data: {
           status: 'EXPIRED',
           respondedAt: now,
@@ -164,12 +164,33 @@ export async function updateApprovalStatus(
       return { kind: 'EXPIRED' as const };
     }
 
-    const updated = await tx.approvalRequest.update({
-      where: { id: existing.id },
+    // Atomic compare-and-swap ensures concurrent decisions cannot conflict
+    const result = await tx.approvalRequest.updateMany({
+      where: {
+        id: existing.id,
+        userId,
+        status: 'PENDING',
+        expiresAt: { gt: now },
+      },
       data: {
         status: decision,
         respondedAt: now,
       },
+    });
+
+    if (result.count === 0) {
+      const latest = await tx.approvalRequest.findFirst({
+        where: { id: existing.id, userId },
+        select: { status: true },
+      });
+      return {
+        kind: 'INVALID_STATE' as const,
+        status: latest?.status ?? 'PENDING',
+      };
+    }
+
+    const updated = await tx.approvalRequest.findUnique({
+      where: { id: existing.id },
     });
     return { kind: 'UPDATED' as const, updated };
   });
@@ -182,4 +203,56 @@ export async function updateApprovalStatus(
     throw new Error('ApprovalRequest has expired');
   }
   return outcome.updated;
+}
+
+/**
+ * Project an ApprovalRequest with its associated AgentRun and AgentStep
+ * into a safe client-facing payload without exposing internal fields.
+ */
+export function toSafeApprovalPayload(approval: {
+  id: string;
+  status: string;
+  actionDescription: string;
+  actionSummary: string | null;
+  requestedAt: Date;
+  respondedAt: Date | null;
+  expiresAt: Date;
+  agentRun?: {
+    id: string;
+    status: string;
+    startedAt: Date;
+  };
+  agentStep?: {
+    id: string;
+    stepIndex: number;
+    toolName: string;
+    description: string;
+    status: string;
+  };
+}) {
+  return {
+    id: approval.id,
+    status: approval.status,
+    actionDescription: approval.actionDescription,
+    actionSummary: approval.actionSummary,
+    requestedAt: approval.requestedAt.toISOString(),
+    respondedAt: approval.respondedAt ? approval.respondedAt.toISOString() : null,
+    expiresAt: approval.expiresAt.toISOString(),
+    ...(approval.agentRun && {
+      agentRun: {
+        id: approval.agentRun.id,
+        status: approval.agentRun.status,
+        startedAt: approval.agentRun.startedAt.toISOString(),
+      },
+    }),
+    ...(approval.agentStep && {
+      agentStep: {
+        id: approval.agentStep.id,
+        stepIndex: approval.agentStep.stepIndex,
+        toolName: approval.agentStep.toolName,
+        description: approval.agentStep.description,
+        status: approval.agentStep.status,
+      },
+    }),
+  };
 }

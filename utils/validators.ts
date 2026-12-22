@@ -110,3 +110,9 @@ export const AssistantChatSchema = z.object({
     .min(1, 'Message content is required')
     .max(8000, 'Message is too long for local context window (max 8000 characters)'),
 });
+
+export const ApprovalDecisionSchema = z
+  .object({
+    decision: z.enum(['APPROVE', 'REJECT']),
+  })
+  .strict();
