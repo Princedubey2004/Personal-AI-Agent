@@ -6,6 +6,11 @@ import { routeUserIntent } from '@/agent/router';
 import { createExecutionPlan, MAX_PLAN_STEPS } from '@/agent/planner';
 import { verifyStepExecution, verifyAgentRun } from '@/agent/verifier';
 import { executeAgentPlan } from '@/agent/runner';
+import {
+  isValidRunTransition,
+  sanitizeAgentText,
+} from '@/services/agentRunService';
+import { isValidStepTransition } from '@/services/agentStepService';
 import type { PlanStep } from '@/agent/types';
 
 function makeTestRegistry() {
@@ -395,4 +400,28 @@ test('executeAgentPlan stops safely when a tool fails and skips remaining steps'
   assert.equal(res.toolOutputs.length, 0);
   assert.equal(res.verification.failedCount, 1);
   assert.equal(res.verification.unverifiedCount, 1);
+});
+
+// ─── Persistence Helper & Sanitization Tests ─────────────────────────────────
+
+test('sanitizeAgentText strips DB URLs, tokens, API keys, and stack traces', () => {
+  const dirty =
+    'Failed connecting to postgresql://user:pass@localhost:5432/db with Bearer secret.jwt.token and sk-1234567890abcdef\n    at Object.run (/app/secret.ts:10:5)';
+  const cleaned = sanitizeAgentText(dirty);
+  assert.ok(cleaned);
+  assert.equal(cleaned.includes('pass@localhost'), false);
+  assert.equal(cleaned.includes('secret.jwt.token'), false);
+  assert.equal(cleaned.includes('sk-1234567890abcdef'), false);
+  assert.equal(cleaned.includes('at Object.run'), false);
+  assert.ok(cleaned.includes('[REDACTED_DB_URL]'));
+  assert.ok(cleaned.includes('[REDACTED]'));
+  assert.ok(cleaned.includes('[REDACTED_KEY]'));
+});
+
+test('run and step status transition guards block invalid transitions', () => {
+  assert.equal(isValidRunTransition('PLANNING', 'EXECUTING'), true);
+  assert.equal(isValidRunTransition('COMPLETED', 'EXECUTING'), false);
+  assert.equal(isValidRunTransition('FAILED', 'COMPLETED'), false);
+  assert.equal(isValidStepTransition('PENDING', 'RUNNING'), true);
+  assert.equal(isValidStepTransition('COMPLETED', 'FAILED'), false);
 });
