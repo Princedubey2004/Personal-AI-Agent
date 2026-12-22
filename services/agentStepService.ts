@@ -10,6 +10,7 @@ const CreateAgentStepSchema = z.object({
   stepIndex: z.number().int().min(0).max(MAX_PLAN_STEPS - 1),
   toolName: z.string().trim().min(1).max(100),
   description: z.string().trim().min(1).max(300),
+  args: z.record(z.string(), z.unknown()).optional(),
   status: z.enum(['PENDING', 'WAITING_APPROVAL']).optional().default('PENDING'),
 });
 
@@ -45,6 +46,7 @@ export async function createAgentStep(input: {
   stepIndex: number;
   toolName: string;
   description: string;
+  args?: Record<string, unknown>;
   status?: 'PENDING' | 'WAITING_APPROVAL';
 }) {
   const parsed = CreateAgentStepSchema.safeParse(input);
@@ -52,7 +54,7 @@ export async function createAgentStep(input: {
     throw new Error('Invalid AgentStep input');
   }
 
-  const { agentRunId, userId, stepIndex, toolName, description, status } =
+  const { agentRunId, userId, stepIndex, toolName, description, args, status } =
     parsed.data;
 
   const run = await prisma.agentRun.findFirst({
@@ -80,6 +82,7 @@ export async function createAgentStep(input: {
         stepIndex,
         toolName,
         description: sanitizeAgentText(description) ?? description,
+        ...(args !== undefined ? { args: args as Prisma.InputJsonValue } : {}),
         status: status as AgentStepStatus,
       },
     });

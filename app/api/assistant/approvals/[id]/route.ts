@@ -3,8 +3,8 @@ import { auth } from '@/lib/auth';
 import {
   getApprovalRequestById,
   toSafeApprovalPayload,
-  updateApprovalStatus,
 } from '@/services/approvalService';
+import { processApprovalDecisionAndResume } from '@/services/agentResumeService';
 import { ApprovalDecisionSchema } from '@/utils/validators';
 
 type Params = { params: Promise<{ id: string }> };
@@ -75,36 +75,51 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   const { id } = await params;
-  const decision = parsed.data.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
 
   try {
-    const updated = await updateApprovalStatus(id, session.user.id, decision);
-    if (!updated) {
+    const outcome = await processApprovalDecisionAndResume(
+      id,
+      session.user.id,
+      parsed.data.decision
+    );
+
+    if (outcome.kind === 'NOT_FOUND') {
       return NextResponse.json(
         { success: false, error: 'Approval request not found' },
         { status: 404 }
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      data: toSafeApprovalPayload(updated),
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '';
-    if (msg.includes('expired')) {
+    if (outcome.kind === 'EXPIRED') {
       return NextResponse.json(
         { success: false, error: 'Approval request has expired' },
         { status: 410 }
       );
     }
-    if (msg.includes('cannot transition')) {
+
+    if (outcome.kind === 'CONFLICT') {
       return NextResponse.json(
-        { success: false, error: 'Approval request has already been decided' },
+        { success: false, error: outcome.message },
         { status: 409 }
       );
     }
 
+    if (outcome.kind === 'REJECTED') {
+      return NextResponse.json({
+        success: true,
+        data: outcome.approval,
+        runStatus: outcome.runStatus,
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: outcome.approval,
+      runStatus: outcome.runStatus,
+      executedSteps: outcome.executedSteps,
+      ...(outcome.error ? { error: outcome.error } : {}),
+    });
+  } catch (err) {
     console.error('[POST /api/assistant/approvals/[id]]', err);
     return NextResponse.json(
       { success: false, error: 'Internal server error' },
