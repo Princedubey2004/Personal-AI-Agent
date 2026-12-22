@@ -53,6 +53,32 @@ enum MessageRole {
   TOOL
 }
 
+enum AgentRunStatus {
+  PLANNING
+  EXECUTING
+  WAITING_APPROVAL
+  VERIFYING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AgentStepStatus {
+  PENDING
+  RUNNING
+  WAITING_APPROVAL
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
 // ============================================================
 // USER
 // Core user profile. Single-user for Phase 1, multi-user ready.
@@ -72,11 +98,13 @@ model User {
   updatedAt    DateTime @updatedAt
 
   // Relations
-  resumes       Resume[]
-  jobs          Job[]
-  applications  Application[]
-  notifications Notification[]
-  conversations Conversation[]
+  resumes          Resume[]
+  jobs             Job[]
+  applications     Application[]
+  notifications    Notification[]
+  conversations    Conversation[]
+  agentRuns        AgentRun[]
+  approvalRequests ApprovalRequest[]
 
   @@map("users")
 }
@@ -246,7 +274,8 @@ model Conversation {
   updatedAt  DateTime @updatedAt
 
   // Relations
-  messages Message[]
+  messages  Message[]
+  agentRuns AgentRun[]
 
   @@index([userId])
   @@index([userId, isArchived, isPinned, updatedAt])
@@ -265,4 +294,77 @@ model Message {
 
   @@index([conversationId, createdAt])
   @@map("messages")
+}
+
+// ============================================================
+// AGENT RUN, STEP & APPROVAL REQUEST
+// Persistent execution state and approval gates for the agent.
+// ============================================================
+
+model AgentRun {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  status         AgentRunStatus @default(PLANNING)
+  userRequest    String         @db.Text
+  startedAt      DateTime       @default(now())
+  completedAt    DateTime?
+  errorSummary   String?        @db.Text
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  // Relations
+  steps            AgentStep[]
+  approvalRequests ApprovalRequest[]
+
+  @@index([userId, createdAt])
+  @@index([conversationId, createdAt])
+  @@index([status])
+  @@map("agent_runs")
+}
+
+model AgentStep {
+  id            String          @id @default(cuid())
+  agentRunId    String
+  agentRun      AgentRun        @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+  stepIndex     Int
+  toolName      String
+  description   String
+  status        AgentStepStatus @default(PENDING)
+  resultSummary String?         @db.Text
+  errorSummary  String?         @db.Text
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime        @default(now())
+
+  // Relations
+  approvalRequest ApprovalRequest?
+
+  @@unique([agentRunId, stepIndex])
+  @@index([agentRunId])
+  @@index([status])
+  @@map("agent_steps")
+}
+
+model ApprovalRequest {
+  id                String         @id @default(cuid())
+  agentRunId        String
+  agentRun          AgentRun       @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+  agentStepId       String         @unique
+  agentStep         AgentStep      @relation(fields: [agentStepId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status            ApprovalStatus @default(PENDING)
+  actionDescription String
+  actionSummary     String?        @db.Text
+  requestedAt       DateTime       @default(now())
+  respondedAt       DateTime?
+  expiresAt         DateTime
+
+  @@index([userId, status])
+  @@index([agentRunId])
+  @@index([expiresAt])
+  @@map("approval_requests")
 }
