@@ -1,0 +1,268 @@
+// ============================================================
+// AI Job Agent — Prisma Schema
+// Production-grade schema with future-proof extension points
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum ResumeCategory {
+  BACKEND
+  FULL_STACK
+  AI
+  MOBILE
+  PRODUCT_MANAGEMENT
+  SOFTWARE_ENGINEER
+}
+
+enum JobStatus {
+  ACTIVE
+  CLOSED
+  DRAFT
+}
+
+enum ApplicationStatus {
+  APPLIED
+  PENDING
+  INTERVIEW
+  OFFER
+  REJECTED
+}
+
+enum NotificationType {
+  JOB_ALERT
+  APPLICATION_UPDATE
+  RESUME_PROCESSED
+  SYSTEM
+  TELEGRAM
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+  TOOL
+}
+
+// ============================================================
+// USER
+// Core user profile. Single-user for Phase 1, multi-user ready.
+// ============================================================
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  password     String
+  phone        String?
+  linkedinUrl  String?
+  githubUrl    String?
+  portfolioUrl String?
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  resumes       Resume[]
+  jobs          Job[]
+  applications  Application[]
+  notifications Notification[]
+  conversations Conversation[]
+
+  @@map("users")
+}
+
+// ============================================================
+// RESUME
+// One user can have many resumes across categories.
+// ============================================================
+
+model Resume {
+  id          String         @id @default(cuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  category    ResumeCategory
+  description String?
+  isDefault   Boolean        @default(false)
+  isDeleted   Boolean        @default(false)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  // Relations
+  versions     ResumeVersion[]
+  applications Application[]
+
+  @@index([userId])
+  @@index([category])
+  @@map("resumes")
+}
+
+// ============================================================
+// RESUME VERSION
+// Tracks all versions of a resume — original uploads + AI-generated.
+// Extension point: score, matchScore, optimizedFor for AI modules.
+// ============================================================
+
+model ResumeVersion {
+  id            String   @id @default(cuid())
+  resumeId      String
+  resume        Resume   @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  versionNumber Int
+  label         String?  // e.g. "v1 - Original", "v2 - Optimized for Google"
+  sourceFilePath String? // .tex source file path
+  pdfFilePath   String   // .pdf file path (always required)
+  fileName      String   // original uploaded filename
+  fileSize      Int?     // bytes
+  mimeType      String?
+  isOriginal    Boolean  @default(false)
+  isGenerated   Boolean  @default(false) // true if AI-generated
+
+  // ── AI Extension Points (populated by future modules) ──────
+  score         Float?   // overall resume quality score 0-100
+  matchScore    Float?   // job match score 0-100
+  optimizedFor  String?  // job ID or keyword this was optimized for
+  analysisData  Json?    // raw AI analysis output (extensible)
+
+  createdAt DateTime @default(now())
+
+  @@index([resumeId])
+  @@map("resume_versions")
+}
+
+// ============================================================
+// JOB
+// Jobs the user is tracking. Extension point: jdAnalysis JSON
+// for future JD Analyzer module.
+// ============================================================
+
+model Job {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName String
+  role        String
+  jobUrl      String?
+  description String?   @db.Text
+  source      String?   // e.g. "LinkedIn", "Naukri", "Referral", "Company Site"
+  status      JobStatus @default(ACTIVE)
+  isArchived  Boolean   @default(false)
+  deadline    DateTime?
+  location    String?
+  salaryRange String?
+
+  // ── AI Extension Points ─────────────────────────────────────
+  jdAnalysis      Json?     // JD Analyzer output
+  requiredSkills  String[]  // extracted by future JD Analyzer
+  preferredSkills String[]  // extracted by future JD Analyzer
+  keywords        String[]  // extracted keywords
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  applications Application[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([isArchived])
+  @@map("jobs")
+}
+
+// ============================================================
+// APPLICATION
+// Links a user, a job, and the resume they applied with.
+// ============================================================
+
+model Application {
+  id           String            @id @default(cuid())
+  userId       String
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId        String
+  job          Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeId     String?
+  resume       Resume?           @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  status       ApplicationStatus @default(PENDING)
+  appliedAt    DateTime          @default(now())
+  followUpDate DateTime?
+  notes        String?           @db.Text
+  interviewDate DateTime?
+  offerDetails  String?          @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([jobId])
+  @@index([status])
+  @@map("applications")
+}
+
+// ============================================================
+// NOTIFICATION
+// Foundation model — no logic implemented yet.
+// Extension point: type = TELEGRAM for future bot integration.
+// ============================================================
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String           @db.Text
+  isRead    Boolean          @default(false)
+  actionUrl String?          // deep-link URL for the notification
+  metadata  Json?            // arbitrary data (e.g. jobId, applicationId)
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+// ============================================================
+// CONVERSATION & MESSAGE
+// Persistent conversational workspace history.
+// ============================================================
+
+model Conversation {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title      String   @default("New Chat")
+  isPinned   Boolean  @default(false)
+  isArchived Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  messages Message[]
+
+  @@index([userId])
+  @@index([userId, isArchived, isPinned, updatedAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String       @db.Text
+  toolCalls      Json?
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}

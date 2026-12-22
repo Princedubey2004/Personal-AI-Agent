@@ -1,36 +1,147 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI Job Agent
 
-## Getting Started
+Production-grade AI-powered job management platform. Phase 1: Foundation.
 
-First, run the development server:
+## Quick Start
+
+### Prerequisites
+- Node.js 20+
+- Docker (for PostgreSQL)
+- npm
+
+### 1. Start Database
+
+```bash
+docker-compose up postgres -d
+```
+
+### 2. Configure Environment
+
+```bash
+cp .env.example .env.local
+# Edit .env.local if needed (defaults work with Docker)
+```
+
+### 3. Run DB Migrations
+
+```bash
+npm run db:push
+```
+
+### 4. Seed Demo Data (optional)
+
+```bash
+npm run db:seed
+# Login: demo@neuradocs.ai / password123
+```
+
+### 5. Start Dev Server
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Visit → http://localhost:3000
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Project Structure
 
-## Learn More
+```
+├── app/                        # Next.js App Router
+│   ├── api/                    # REST API routes
+│   │   ├── auth/               # NextAuth + register
+│   │   ├── dashboard/stats/    # Dashboard aggregates
+│   │   ├── resumes/            # Resume CRUD + versions
+│   │   ├── jobs/               # Job CRUD
+│   │   └── applications/       # Application CRUD
+│   ├── dashboard/              # Dashboard pages
+│   │   ├── page.tsx            # Overview
+│   │   ├── resumes/            # Resume manager
+│   │   ├── jobs/               # Job tracker
+│   │   └── applications/       # Application tracker
+│   ├── login/                  # Auth pages
+│   └── register/
+├── components/
+│   ├── ui/                     # Button, Card, Badge, Input, Select, Modal, Spinner
+│   ├── layout/                 # Sidebar, Topbar, PageHeader
+│   ├── dashboard/              # StatCard, RecentActivity
+│   ├── resumes/                # ResumeCard, ResumeUploadForm, CategoryBadge
+│   ├── jobs/                   # JobForm, JobStatusBadge
+│   └── applications/           # ApplicationForm, StatusBadge
+├── hooks/                      # SWR data hooks
+├── lib/                        # prisma.ts, auth.ts, constants.ts
+├── prisma/                     # schema.prisma, seed.ts
+├── services/                   # Business logic layer
+├── types/                      # TypeScript interfaces
+└── utils/                      # cn, formatters, validators, fileUpload
+```
 
-To learn more about Next.js, take a look at the following resources:
+## API Routes
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| POST | `/api/auth/register` | Create account |
+| GET/PATCH | `/api/users/me` | User profile |
+| GET/POST | `/api/resumes` | List / upload resume |
+| GET/PATCH/DELETE | `/api/resumes/[id]` | Resume CRUD |
+| GET/POST | `/api/resumes/[id]/versions` | Version management |
+| GET/POST | `/api/jobs` | List / create job |
+| GET/PATCH/DELETE | `/api/jobs/[id]` | Job CRUD |
+| GET/POST | `/api/applications` | List / create application |
+| GET/PATCH/DELETE | `/api/applications/[id]` | Application CRUD |
+| GET | `/api/dashboard/stats` | Aggregated stats |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Database Models
 
-## Deploy on Vercel
+- **User** — profile, auth credentials
+- **Resume** — resume metadata with category
+- **ResumeVersion** — file versions (PDF + LaTeX), AI extension points
+- **Job** — job opportunities with JD analysis extension points
+- **Application** — links user → job → resume with status tracking
+- **Notification** — foundation for future notification system
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Future Extension Points
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Module | Hook |
+|--------|------|
+| JD Analyzer | `Job.jdAnalysis` JSON + `/api/jobs/[id]/analyze` |
+| Resume Optimizer | `ResumeVersion.optimizedFor` + optimization service |
+| Resume Matcher | `ResumeVersion.matchScore` + matching service |
+| Telegram Agent | `Notification.type = TELEGRAM` + webhook |
+| LinkedIn Automation | New sessions table + Playwright service |
+| Resume Scoring | `ResumeVersion.score` + scoring service |
+
+## Docker (Full Stack)
+
+```bash
+docker-compose up -d
+```
+
+Runs PostgreSQL + Next.js app on port 3000.
+
+## Scripts
+
+```bash
+npm run dev          # Development server
+npm run build        # Production build
+npm run db:push      # Sync schema to DB
+npm run db:migrate   # Create migration
+npm run db:seed      # Seed demo data
+npm run db:studio    # Prisma Studio GUI
+npm run lint         # ESLint
+```
+
+## Tech Stack
+
+- **Next.js 16** (App Router, Turbopack)
+- **TypeScript** (strict)
+- **Tailwind CSS v4**
+- **PostgreSQL** (via Docker)
+- **Prisma v7** (with pg adapter)
+- **NextAuth v5** (JWT sessions)
+- **SWR** (client data fetching)
+- **Zod** (validation)
+- **react-dropzone** (file uploads)
+- **react-hot-toast** (notifications)
+- **lucide-react** (icons)
